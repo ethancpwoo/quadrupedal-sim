@@ -37,3 +37,11 @@ A step earns 0.25 for remaining upright or loses 10 on termination.
 The evaluator labels a height below 45.5 mm or roll/pitch/yaw beyond
 0.3/0.2/0.2 radians as fallen. Full episodes outrank truncated-by-fall runs,
 then higher total reward wins. A normal time limit still bootstraps.
+
+## Assisted replay
+
+`python -Bu replay_mujoco.py sac_runs/mujoco/best.pt` runs a hand-tuned
+1 Hz diagonal leg pattern plus a small SAC adjustment on CUDA. The pattern
+supplies the stride. The checkpoint was trained without assistance. Use
+`--raw` for an unmodified policy evaluation or `--headless` to skip the GUI.
+Assisted results are separate from training scores.
