@@ -5,7 +5,6 @@ from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
-import pybullet as p
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -75,13 +74,13 @@ class SAC:
 
 
 @torch.no_grad()
-def evaluate(env, policy, steps, ddpg=False):
+def evaluate(env, policy, steps):
     obs = env.reset()
     total = 0
     for i in range(steps):
         x = torch.from_numpy(obs).to(next(policy.parameters()).device)
-        action = policy(x[:17]) if ddpg else policy(x, deterministic=True)
-        obs, reward, fallen, timeout, _ = env.step(action.cpu().numpy(), ddpg=ddpg)
+        action = policy(x, deterministic=True)
+        obs, reward, fallen, timeout, _ = env.step(action.cpu().numpy())
         total += reward
         if fallen or timeout:
             break
@@ -123,13 +122,13 @@ def train(env, args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["train", "eval", "ddpg"])
+    parser.add_argument("mode", choices=["train", "eval"])
     parser.add_argument("--steps", type=int, default=100000)
     parser.add_argument("--warmup", type=int, default=1000)
     parser.add_argument("--interval", type=int, default=2000)
     parser.add_argument("--horizon", type=int, default=40)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--output", type=Path, default=Path("sac_runs/best.pt"))
+    parser.add_argument("--output", type=Path, default=Path("sac_runs/mujoco/best.pt"))
     parser.add_argument("--gui", action="store_true")
     parser.add_argument("--device", choices=["cpu", "cuda"])
     args = parser.parse_args()
@@ -140,7 +139,7 @@ def main():
             parser.error("CUDA unavailable. Run in a GPU-enabled terminal. No CPU fallback.")
         torch.ones(1, device="cuda").square().item()
         print(f"GPU: {torch.cuda.get_device_name(0)}", flush=True)
-    print(f"Neural networks: {args.device}, PyBullet: CPU", flush=True)
+    print(f"Neural networks: {args.device}, MuJoCo: CPU", flush=True)
     if min(args.steps, args.interval, args.horizon) < 1 or args.warmup < 0:
         parser.error("Use positive counts and a nonnegative warmup.")
     torch.set_num_threads(1)
@@ -152,15 +151,11 @@ def main():
             args.output.parent.mkdir(parents=True, exist_ok=True)
             train(env, args)
         else:
-            if args.mode == "ddpg":
-                from models.actor import Actor
-                policy, path = Actor(), "saved_models/actor_target.pt"
-            else:
-                policy, path = Policy(), args.output
+            policy, path = Policy(), args.output
             policy.load_state_dict(torch.load(path, weights_only=True, map_location="cpu"))
-            evaluate(env, policy.to(args.device).eval(), args.horizon, args.mode == "ddpg")
+            evaluate(env, policy.to(args.device).eval(), args.horizon)
     finally:
-        p.disconnect()
+        env.close()
 
 
 if __name__ == "__main__":

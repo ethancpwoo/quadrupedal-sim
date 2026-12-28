@@ -1,7 +1,6 @@
 import unittest
 
 import numpy as np
-import pybullet as p
 import torch
 
 from sac import SAC
@@ -22,7 +21,7 @@ class TestSAC(unittest.TestCase):
 
     def test_reset_and_timeout(self):
         env = Walk("DIRECT")
-        self.addCleanup(p.disconnect)
+        self.addCleanup(env.close)
         env.total_steps = 1
         initial = env.reset()
         self.assertEqual(initial.shape, (26,))
@@ -59,3 +58,19 @@ class TestSAC(unittest.TestCase):
         for net in (agent.policy, agent.q, agent.target):
             self.assertTrue(all(x.is_cuda and torch.isfinite(x).all() for x in net.parameters()))
         self.assertTrue(agent.log_alpha.is_cuda)
+
+    def test_mujoco_controls(self):
+        env = Walk("DIRECT")
+        self.addCleanup(env.close)
+        env.reset()
+        self.assertGreater(env.data.ncon, 0)
+        self.assertAlmostEqual(env.model.body("chassis").mass[0], 0.31717, places=5)
+        for _ in range(10):
+            obs, _, fallen, _, _ = env.step(-np.ones(8))
+            self.assertFalse(fallen)
+            self.assertTrue(np.isfinite(obs).all())
+        self.assertAlmostEqual(env.data.time, 1.0)
+        env.step(np.ones(8))
+        np.testing.assert_allclose(env.data.ctrl[env.act], [1.0472]*4 + [-1.0472]*4)
+        env.reset()
+        np.testing.assert_array_equal(env.data.ctrl, 0)
