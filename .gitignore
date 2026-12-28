@@ -2,3 +2,4 @@ venv/
 build/
 install/
 log/
+/sim/src/env/sac_runs/

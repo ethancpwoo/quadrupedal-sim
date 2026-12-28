@@ -1,3 +1,4 @@
+import sys
 import numpy as np
 import pybullet as p
 import time
@@ -5,7 +6,7 @@ import pybullet_data
 
 from enum import Enum
 
-physicsClient = p.connect(p.GUI)#or p.DIRECT for non-graphical version
+physicsClient = p.connect(p.DIRECT if "--headless" in sys.argv else p.GUI)
 p.setAdditionalSearchPath(pybullet_data.getDataPath()) #optionally
 p.setGravity(0,0,-9.81)
 
