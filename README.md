@@ -1,4 +1,48 @@
-# quadrupedal-sim
+# Quadrupedal locomotion with SAC in MuJoCo
+
+The MuJoCo demo combines a programmed diagonal gait with small adjustments from a Soft Actor-Critic (SAC) policy. The gait moves opposing leg pairs together once per second. The policy was trained without that assistance.
+
+![Five seconds of gait-assisted motion in MuJoCo](docs/mujoco-assisted.gif)
+
+In a 15-second replay, the assisted controller moved **36.0 cm forward** with 7.6 mm of lateral drift. The same policy alone moved 8.1 mm and settled into a standing pose. The included checkpoint scored highest at step 1,500 of a 2,000-step trial. The motion in the clip depends on the programmed gait.
+
+## Replay the demo
+
+Use Python 3.10 with CUDA-enabled PyTorch and the dependencies in [requirements-mujoco.txt](sim/src/env/requirements-mujoco.txt).
+
+```bash
+cd sim/src/env
+python -Bu replay_mujoco.py saved_models/sac_demo.pt
+```
+
+Append `--raw` to see the unassisted policy. For headless CPU evaluation of that policy, run `python -B sac.py eval --output saved_models/sac_demo.pt --horizon 150`.
+
+See the [training guide](sim/src/env/SAC.md) for the environment and training commands.
+
+## How the reward changed from DDPG
+
+The [original DDPG implementation](https://github.com/ethancpwoo/quadrupedal-sim/blob/d5b231a/sim/src/env/quadruped_env.py#L123-L142) rewarded forward displacement and penalized height error, pitch and yaw. Both SAC branches use the same [reward function](sim/src/env/sac_env.py). Each row contributes to the sum once per 0.1 s decision.
+
+| Term | Original DDPG | SAC |
+| --- | --- | --- |
+| Forward progress | `-120 × Δy` | `clip(-Δy / 0.006, -2, 2)` |
+| Sideways travel | — | `-0.4 × abs(Δx) / 0.006` |
+| Height error | `-abs(h - 0.0522)` | `-0.08 × ((h - 0.0522) / 0.01)²` |
+| Roll and pitch | `-0.1 × abs(pitch)` | `-0.05 × (roll² + pitch²) / 0.1²` |
+| Heading | `-0.1 × abs(yaw)` | `-0.08 × (yaw / 0.1)²` |
+| Command changes | — | `-0.1 × mean((action - previous_action)²)` |
+| Episode stability | No explicit bonus or penalty | `+0.25` on each safe step, `-10` instead on failure |
+
+Distances are in metres and angles in radians. Forward is negative Y. SAC measures displacement from the actual position immediately before each command, including the first step after reset. This avoids counting the initial offset as movement.
+
+For example, 6 mm forward now earns 1 point instead of 0.72. The cap stops a single lunge from earning more than 2 progress points. A 1 cm height error costs 0.08 instead of 0.01. The stability bonus also makes standing still profitable, which matters when interpreting high scores. Compare distance, drift and episode length alongside reward.
+
+Failure means the chassis drops below 45.5 mm or absolute roll, pitch or yaw exceeds 0.3, 0.2 or 0.2 radians respectively. Reaching 150 decisions ends a normal episode without a failure penalty.
+
+---
+
+<details>
+<summary>Original DDPG project, hardware photos and ROS notes</summary>
 
 ## Overview
 
@@ -123,3 +167,5 @@ It is possible to map the stochastic policy to the min and maxes of each joint a
 [Baeldung](https://www.baeldung.com/cs/rl-deterministic-vs-stochastic-policies#:~:text=The%20primary%20difference%20between%20a,over%20actions%20for%20each%20state.)
 
 Inspiration articles from [OpenAI](https://spinningup.openai.com/en/latest/spinningup/rl_intro3.html) and [Andrei Karpathy](https://karpathy.github.io/2016/05/31/rl/).
+
+</details>
