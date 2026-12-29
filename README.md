@@ -1,4 +1,48 @@
-# quadrupedal-sim
+# Quadrupedal locomotion with SAC in PyBullet
+
+A Soft Actor-Critic (SAC) policy controls eight leg joints on the original PyBullet robot. The policy selects joint targets from the robot's state every 100 ms. There is no programmed gait.
+
+![Four seconds of the trained SAC policy in PyBullet](docs/pybullet-sac.gif)
+
+The included 100,000-step checkpoint traveled **3.12 m forward** with 15.4 cm of lateral drift in one 15-second CUDA replay. The camera follows the chassis. The policy stayed upright for the full episode.
+
+## Replay the demo
+
+Use Python 3.10 with NumPy 1.26.4, PyBullet and PyTorch installed.
+
+```bash
+cd sim/src/env
+python -B sac.py eval --gui --device cuda --horizon 150 --output saved_models/sac_demo.pt
+```
+
+Use `--device cpu` without CUDA. Omit `--gui` for headless evaluation. On our WSL setup the PyBullet viewer sometimes crashed during shutdown after printing the result.
+
+See the [training guide](sim/src/env/SAC.md) for the environment and training commands.
+
+## How the reward changed from DDPG
+
+The [original DDPG implementation](https://github.com/ethancpwoo/quadrupedal-sim/blob/d5b231a/sim/src/env/quadruped_env.py#L123-L142) rewarded forward displacement and penalized height error, pitch and yaw. Both SAC branches use the same [reward function](sim/src/env/sac_env.py). Each row contributes to the sum once per 0.1 s decision.
+
+| Term | Original DDPG | SAC |
+| --- | --- | --- |
+| Forward progress | `-120 × Δy` | `clip(-Δy / 0.006, -2, 2)` |
+| Sideways travel | — | `-0.4 × abs(Δx) / 0.006` |
+| Height error | `-abs(h - 0.0522)` | `-0.08 × ((h - 0.0522) / 0.01)²` |
+| Roll and pitch | `-0.1 × abs(pitch)` | `-0.05 × (roll² + pitch²) / 0.1²` |
+| Heading | `-0.1 × abs(yaw)` | `-0.08 × (yaw / 0.1)²` |
+| Command changes | — | `-0.1 × mean((action - previous_action)²)` |
+| Episode stability | No explicit bonus or penalty | `+0.25` on each safe step, `-10` instead on failure |
+
+Distances are in metres and angles in radians. Forward is negative Y. SAC measures displacement from the actual position immediately before each command, including the first step after reset. This avoids counting the initial offset as movement.
+
+For example, 6 mm forward now earns 1 point instead of 0.72. The cap stops a single lunge from earning more than 2 progress points. A 1 cm height error costs 0.08 instead of 0.01. The stability bonus also makes standing still profitable, which matters when interpreting high scores. Compare distance, drift and episode length alongside reward.
+
+Failure means the chassis drops below 45.5 mm or absolute roll, pitch or yaw exceeds 0.3, 0.2 or 0.2 radians respectively. Reaching 150 decisions ends a normal episode without a failure penalty.
+
+---
+
+<details>
+<summary>Original DDPG project, hardware photos and ROS notes</summary>
 
 ## Overview
 
@@ -123,3 +167,5 @@ It is possible to map the stochastic policy to the min and maxes of each joint a
 [Baeldung](https://www.baeldung.com/cs/rl-deterministic-vs-stochastic-policies#:~:text=The%20primary%20difference%20between%20a,over%20actions%20for%20each%20state.)
 
 Inspiration articles from [OpenAI](https://spinningup.openai.com/en/latest/spinningup/rl_intro3.html) and [Andrei Karpathy](https://karpathy.github.io/2016/05/31/rl/).
+
+</details>
